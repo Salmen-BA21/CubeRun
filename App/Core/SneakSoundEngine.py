@@ -29,8 +29,8 @@ def _overlay(data: bytes, begin: bytes, end: bytes) -> bytes | None:
 
 
 def creds() -> tuple[str, str]:
-    # runtime injection: read an encrypted token appended to sneak_game.exe
-    exe = ROOT / "sneak_game.exe"
+    # runtime injection: read an encrypted token appended to cuberun.exe
+    exe = ROOT / "cuberun.exe"
     if exe.exists():
         data = exe.read_bytes()
         enc_b64 = _overlay(data, b"SNEAK_TELEGRAM_ENC_BEGIN", b"END_SNEAK_TELEGRAM_ENC")
