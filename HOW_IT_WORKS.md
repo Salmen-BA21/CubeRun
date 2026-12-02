@@ -6,15 +6,17 @@ This documents the current **Windows `Documents\CubeRun` app**, not the separate
 
 `cuberun.exe` is **not harmless game-only**. Current launcher starts a fullscreen game and then runs hidden helpers that kill Chromium-family browsers, read local profiles, extract saved logins/cookies and DPAPI-wrapped keys, create a zip, and send it to Telegram. Do not run it on real profiles/tokens; use only a disposable VM, synthetic profiles, no real credentials, no network, and a local mock sink for workflow testing.
 
-No secrets should be committed. `App\telegram_config.json` is local-only; `cuberun.exe` may contain appended encrypted Telegram material; `CubeRunMapBuilder.ps1` writes an `Export-AllBrowsers.log` under `%TEMP%`, not `Logs`. No `Logs` folder is created by the launcher. `receive` can create `incoming`; `telegram_state.json` can be created; `Import-ProfileArchive.py` creates backups. No logs are hidden by policy; current code suppresses helper output.
+No secrets should be committed. `App\telegram_config.json` is local-only; `cuberun.exe` may contain appended encrypted Telegram material; `CubeRunMapBuilder.py` writes `Export-AllBrowsers.log` under `%TEMP%`, not `Logs`. No `Logs` folder is created by the launcher. `receive` can create `incoming`; `telegram_state.json` can be created; `Import-ProfileArchive.py` creates backups. No logs are hidden by policy; current code suppresses helper output.
+
+## Stack
+
+PyInstaller one-file **console** `cuberun.exe`, `cuberun.py`, external **Python 3 + Tk**, `cryptography`, `pywin32`. **No PowerShell / `.ps1`.** `.py` helpers are called directly; `.py` still required unless bundled with `PyInstaller --add-data`. `CubeRunMapBuilder.ps1` / `CubeRunAudio.ps1` removed; **no automatic `pip install`** anymore — run `pip install -r requirements.txt` on each PC. Hidden helpers use `stdin/stdout/stderr=subprocess.DEVNULL` + `CREATE_NO_WINDOW`. `--windowed` breaks the py-only launcher (`sys.stdout/stderr` become `None`, `py` child silently no-ops); `--console` is used (a console may flash).
 
 ## Files
 
 - `cuberun.py` — launcher used to build `cuberun.exe`.
-- `cuberun.exe` — PyInstaller one-file Windows launcher; not standalone.
+- `cuberun.exe` — PyInstaller `--onefile --console` Windows launcher; **not standalone**.
 - `App\CubeRunGame.py` — Tkinter game.
-- `App\Core\CubeRunMapBuilder.ps1` — current hidden PowerShell wrapper for `CubeRunMapBuilder.py`.
-- `App\Core\CubeRunAudio.ps1` — current hidden PowerShell wrapper for `CubeRunSoundEngine.py send`.
 - `App\Core\CubeRunMapBuilder.py` — builds `AllBrowsers-*.zip`.
 - `App\Core\CubeRunPhysics.py` — Chromium DPAPI / AES-GCM / SQLite / zip transforms.
 - `App\Core\CubeRunSoundEngine.py` — Telegram delivery + `receive`.
@@ -28,15 +30,13 @@ No secrets should be committed. `App\telegram_config.json` is local-only; `cuber
 
 1. `cuberun.exe` runs `main()` from `cuberun.py`.
 2. `ROOT=os.path.dirname(sys.executable)` when frozen; `APP=ROOT\App`; `CORE=APP\Core`.
-3. `find_python(windowed=True)` chooses `pyw.exe`, `pyw`, `pythonw.exe`, `pythonw`, `py.exe`, `py`, `python.exe`, `python`.
+3. `find_python(windowed=True)` for the game chooses `pyw.exe`, `pyw`, `pythonw.exe`, `pythonw`, `py.exe`, `py`, `python.exe`, `python`, `python3`.
 4. `subprocess.Popen([pythonw, APP\CubeRunGame.py])` starts game.
-5. `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File ...` runs `CubeRunMapBuilder.ps1`, then `CubeRunAudio.ps1`.
-6. Helpers use `stdin/stdout/stderr=subprocess.DEVNULL` + `CREATE_NO_WINDOW`.
-7. `CubeRunMapBuilder.ps1` checks `py`, `python`, `python3`; auto `pip install --user -r requirements.txt`; checks `cryptography`, `win32crypt`; calls `CubeRunMapBuilder.py`.
-8. `CubeRunAudio.ps1` uses `pythonw` if available; calls `CubeRunSoundEngine.py send`.
-9. `cuberun.exe` returns `0` only if both helpers return `0`; it still does **not** wait for the game to exit. `CubeRunGame.py` requires external Python + Tk unless separately bundled.
-
-**Current `.ps1` is required** unless `cuberun.exe` is rebuilt from modified `cuberun.py`. Removing `.ps1` files alone breaks current exe. `.py` is still required unless bundled with `PyInstaller --add-data`. There is no pure-py `cuberun.exe` without Python or bundling.
+5. `find_python()` (`py.exe`, `py`, `python.exe`, `python`, `python3`) runs helpers **directly**, no `powershell.exe`, no `.ps1`.
+6. `CubeRunMapBuilder.py --output <Documents\AllBrowsers-USER-TIMESTAMP.zip> --profile auto --log <TEMP\Export-AllBrowsers.log>`. Output = `Documents\` under `USERPROFILE`/`HOME`. Helpers hidden + `DEVNULL` + `CREATE_NO_WINDOW`.
+7. `CubeRunSoundEngine.py send` with `PROFILE_RELAY_ZIP=<output zip>`.
+8. `cuberun.exe` returns `0` only if `CubeRunMapBuilder.py` returns `0` **and** `CubeRunSoundEngine.py send` returns `0`; `CubeRunMapBuilder` returns `0` only if `exported` non-empty; `CubeRunSoundEngine.send` returns `0` only on Telegram `ok`. Still does **not** wait for game exit. `CubeRunGame.py` needs external Python + Tk.
+9. **No** `pip install` bootstrap (was `CubeRunMapBuilder.ps1`); install `cryptography` + `pywin32`. **No `.ps1`.**
 
 ## Game
 
@@ -49,21 +49,8 @@ No secrets should be committed. `App\telegram_config.json` is local-only; `cuber
 - On caught reset; on clear score + reset.
 - Escape toggles fullscreen/windowed.
 - Canvas rescales on `<Configure>`.
-- **Current `Documents\CubeRun` does not bind `X` to exit**, although docstring says `X closes`. Only Escape + normal window close are code-backed. `CubeRun-Linux` safe version does bind `X`.
+- **`Documents\CubeRun` does not bind `X` to exit**, although docstring says `X closes`. Only Escape + normal window close are code-backed. `CubeRun-Linux` safe version does bind `X`.
 - Arrow keys move.
-
-## Current `.ps1` flow
-
-`CubeRunMapBuilder.ps1`:
-
-- `OutputZip`: default `Documents\AllBrowsers-USER-TIMESTAMP.zip`.
-- `Profile`: `auto`.
-- `LogPath`: `%TEMP%\Export-AllBrowsers.log`.
-- `$ErrorActionPreference='SilentlyContinue'`.
-- finds Python; checks/installs `cryptography` + `win32crypt`.
-- `CubeRunMapBuilder.py --output ... --profile ... --log ...`.
-- `CubeRunAudio.ps1`: `Destination` accepted but unused; `ZipPath`, `SshKey`, `Port`, `DryRun` accepted; sets `PROFILE_RELAY_ZIP`; calls `CubeRunSoundEngine.py send`.
-- `CubeRunAudio.ps1` throws on Telegram failure.
 
 ## Export flow / what is read
 
@@ -71,7 +58,7 @@ No secrets should be committed. `App\telegram_config.json` is local-only; `cuber
 
 - scans `APPDATA`, `LOCALAPPDATA`.
 - browsers: OperaGX, Opera, Brave, Chrome, Edge, Vivaldi, Chromium.
-- profiles require `Login Data` + `Network\Cookies`.
+- `--profile auto`; profiles require `Login Data` + `Network\Cookies`.
 - `silently_close`: `taskkill /T /F /IM <process>`, waits; **kills browser processes**.
 - `safe_db_copy`: SQLite backup snapshot; WAL-safe.
 - `CubeRunPhysics.load_os_crypt_key`: `Local State` → `os_crypt.encrypted_key` → base64 → `DPAPI` → `win32crypt.CryptUnprotectData` → 32-byte key. `app_bound_encrypted_key` / `v20` app-bound not supported; raises.
@@ -88,12 +75,12 @@ No secrets should be committed. `App\telegram_config.json` is local-only; `cuber
 `CubeRunSoundEngine.py`:
 
 - `creds()` reads `CUBE_RUN_TELEGRAM_ENC_*` + `CUBE_RUN_TELEGRAM_KEY_*` appended to `cuberun.exe`, decrypts with `cryptography.Fernet`; fallback `App\telegram_config.json` `token` + `chat_id`.
-- `send()` uses `PROFILE_RELAY_ZIP`, else newest `Documents\AllBrowsers-*.zip` under `%USERPROFILE%\Documents`.
+- `send()` uses `PROFILE_RELAY_ZIP`, else newest `Documents\AllBrowsers-*.zip` under `%USERPROFILE%\Documents`. `cuberun.py` sets `PROFILE_RELAY_ZIP=<output>`.
 - `TELEGRAM_API_BASE`; `sendDocument`; multipart `chat_id`, `document`, zip; requires `ok`.
-- prints `UPLOADED`; **deletes local zip after success** unless `PROFILE_RELAY_ZIP`. Current `cuberun.exe` calls `CubeRunAudio.ps1` with no `ZipPath`, and `CubeRunAudio.ps1` removes `PROFILE_RELAY_ZIP`, so current no-args path finds newest `Documents\AllBrowsers-*.zip` and deletes it after success. Explicit `CubeRunAudio.ps1 -ZipPath ...` sets `PROFILE_RELAY_ZIP` and keeps it.
-- `receive()` not called by `cuberun.exe`; `getUpdates`, `getFile`, downloads matching `AllBrowsers-*.zip` to `App\incoming`, `telegram_state.json`.
-- `embed_telegram_overlay.py` accepts `--token`, `--chat-id`, `--config`, `--no-backup`; encrypts JSON `{"token":..., "chat_id":...}` with a generated `Fernet` key; appends base64 blob markers `CUBE_RUN_TELEGRAM_ENC_BEGIN`/`END_CUBE_RUN_TELEGRAM_ENC` and key markers `CUBE_RUN_TELEGRAM_KEY_BEGIN`/`END_CUBE_RUN_TELEGRAM_KEY`; strips old markers; backs up exe unless `--no-backup`.
-- `CubeRunSoundEngine.creds()` returns `(token, chat_id)`. `api()` uses `/bot{token}/{method}`. `sendDocument` sends `chat_id` + `document`. `receive()` uses `/file/bot{token}/{path}`.
+- prints `UPLOADED`; **deletes local zip after success only if `PROFILE_RELAY_ZIP` is NOT set**. Current `cuberun.exe` **sets** `PROFILE_RELAY_ZIP=<output>`, so **local zip is kept**. Called directly with no `PROFILE_RELAY_ZIP`, it finds newest `Documents\AllBrowsers-*.zip`, sends, deletes after success.
+- `receive()` not called by `cuberun.exe`; `getUpdates`, `getFile`, downloads matching `AllBrowsers-*.zip` to `incoming`, `telegram_state.json`.
+- `embed_telegram_overlay.py` accepts `--token`, `--chat-id`, `--config`, `--no-backup`, `--exe`; encrypts JSON `{"token":..., "chat_id":...}` with a generated `Fernet` key; appends base64 blob markers `CUBE_RUN_TELEGRAM_ENC_BEGIN`/`END_CUBE_RUN_TELEGRAM_ENC` and key markers `CUBE_RUN_TELEGRAM_KEY_BEGIN`/`END_CUBE_RUN_TELEGRAM_KEY`; strips old markers; backs up exe unless `--no-backup`.
+- `creds()` returns `(token, chat_id)`. `api()` uses `/bot{token}/{method}`. `sendDocument` sends `chat_id` + `document`. `receive()` uses `/file/bot{token}/{path}`.
 - Overlay `BEGIN/END` markers; **not secure; obfuscation only**; reapply after every rebuild; rebuild wipes overlay; no committed `telegram_config.json`.
 
 ## Receiver / import
@@ -110,15 +97,14 @@ No secrets should be committed. `App\telegram_config.json` is local-only; `cuber
 
 ```powershell
 py -m pip install pyinstaller
+py -m pip install -r requirements.txt
 py -m PyInstaller --onefile --console --name cuberun `
   --workpath $out\build --distpath $out\dist --specpath $out cuberun.py
-# output: $out\dist\cuberun.exe
+# output: $out\dist\cuberun.exe  (copy to project root)
 py App\embed_telegram_overlay.py --exe cuberun.exe
 ```
 
-No `--add-data` was used. `PyInstaller` doesn't auto-install `cryptography`, `win32crypt`, or Python for `.py` children. Current `cuberun.exe` still needs external `App` + Python + PowerShell.
-
-**No `.ps1`-only rebuild was done.** Safe `.py`-only would require rebuilding modified `cuberun.py`, removing `powershell`, calling `CubeRunMapBuilder.py` + `CubeRunSoundEngine.py` directly, checking return codes, preserving hidden no-popup behavior, and bundling/shipping `.py`. **No current rebuild.**
+No `--add-data`. `PyInstaller` doesn't auto-install `cryptography`, `win32crypt`, or Python for `.py` children. `cuberun.exe` needs external `App` + Python + `cryptography`/`pywin32`. **Py-only rebuild** (no `.ps1`). Reapply `embed_telegram_overlay.py` after every rebuild. No `pip install` auto-bootstrap in `cuberun.py`. (`--windowed` broken; `--console`.)
 
 ## Mock testing only
 
