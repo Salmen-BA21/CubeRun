@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [string]$OutputZip = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) ('AllBrowsers-' + $env:USERNAME + '-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.zip')),
-    [string]$Profile = 'Default',
+    [string]$Profile = 'auto',
     [string]$LogPath = (Join-Path $env:TEMP 'Export-AllBrowsers.log')
 )
 
@@ -11,7 +11,7 @@ $ErrorActionPreference = 'SilentlyContinue'
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $appDir = Split-Path -Parent $scriptDir
 $toolRoot = Split-Path -Parent $appDir
-$pythonScript = Join-Path $scriptDir 'SneakMapBuilder.py'
+$pythonScript = Join-Path $scriptDir 'CubeRunMapBuilder.py'
 
 $py = Get-Command py -ErrorAction SilentlyContinue
 if (-not $py) { $py = Get-Command python -ErrorAction SilentlyContinue }

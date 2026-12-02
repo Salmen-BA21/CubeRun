@@ -10,7 +10,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$relay = Join-Path $scriptDir 'SneakSoundEngine.py'
+$relay = Join-Path $scriptDir 'CubeRunSoundEngine.py'
 
 $py = Get-Command py -ErrorAction SilentlyContinue
 if (-not $py) { $py = Get-Command python -ErrorAction SilentlyContinue }

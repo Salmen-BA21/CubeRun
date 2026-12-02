@@ -4,3 +4,8 @@ __pycache__/
 *.bak-*
 *.orig
 *.tmp
+build/
+dist/
+dist2/
+dist-wired/
+*.spec

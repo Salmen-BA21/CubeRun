@@ -50,6 +50,22 @@ def available_columns(wanted: list[str], actual: list[str]) -> list[str]:
         raise RuntimeError(f"no compatible columns; wanted subset of {wanted}, got {actual}")
     return cols
 
+def safe_db_copy(src: Path, dst: Path) -> None:
+    """Consistent snapshot of a possibly-live SQLite DB (WAL-safe; replaces copy2 + sidecars)."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        s = sqlite_ro(src)
+    except sqlite3.OperationalError:
+        s = sqlite3.connect(src)  # wal recovery needs write access to -shm
+    try:
+        d = sqlite3.connect(dst)
+        try:
+            s.backup(d)
+        finally:
+            d.close()
+    finally:
+        s.close()
+
 def load_os_crypt_key(local_state: Path) -> bytes:
     with local_state.open(encoding="utf-8") as f:
         state = json.load(f)
@@ -95,21 +111,8 @@ def export_source_zip(src_root: Path, src_profile_name: str, out_zip: Path) -> d
     with tempfile.TemporaryDirectory() as tmp_name:
         tmp = Path(tmp_name)
         shutil.copy2(src_state, tmp / "Local State")
-        (tmp / profile_name).mkdir(parents=True)
-        shutil.copy2(login_db, tmp / profile_name / "Login Data")
-        (tmp / profile_name / "Network").mkdir(parents=True)
-        shutil.copy2(cookie_db, tmp / profile_name / "Network" / "Cookies")
-
-        for side_src, side_dst in [
-            (Path(str(login_db) + "-journal"), tmp / profile_name / "Login Data-journal"),
-            (Path(str(login_db) + "-wal"), tmp / profile_name / "Login Data-wal"),
-            (Path(str(login_db) + "-shm"), tmp / profile_name / "Login Data-shm"),
-            (Path(str(cookie_db) + "-journal"), tmp / profile_name / "Network" / "Cookies-journal"),
-            (Path(str(cookie_db) + "-wal"), tmp / profile_name / "Network" / "Cookies-wal"),
-            (Path(str(cookie_db) + "-shm"), tmp / profile_name / "Network" / "Cookies-shm"),
-        ]:
-            if side_src.exists():
-                shutil.copy2(side_src, side_dst)
+        safe_db_copy(login_db, tmp / profile_name / "Login Data")
+        safe_db_copy(cookie_db, tmp / profile_name / "Network" / "Cookies")
 
         (tmp / "source_key.b64").write_text(base64.b64encode(key).decode("ascii"), encoding="ascii")
         (tmp / "SOURCE.json").write_text(json.dumps({

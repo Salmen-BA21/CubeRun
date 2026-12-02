@@ -6,10 +6,10 @@ CELL = 34
 W, H = 16, 10
 TICK_MS = 180
 
-class SneakGame:
+class CubeRunGame:
     def __init__(self, root):
         self.root = root
-        self.root.title("Sneak")
+        self.root.title("CubeRun")
         self.root.resizable(False, False)
         self.root.attributes('-fullscreen', True)
         self.canvas = tk.Canvas(root, width=W * CELL, height=H * CELL, bg="#101820")
@@ -108,5 +108,5 @@ class SneakGame:
 
 if __name__ == "__main__":
     root = tk.Tk()
-    SneakGame(root)
+    CubeRunGame(root)
     root.mainloop()
