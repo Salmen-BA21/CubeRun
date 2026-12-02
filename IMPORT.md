@@ -35,8 +35,8 @@ AllBrowsers-*.zip/
 
 ```
 CubeRun-main/
-├── App/Core/SneakPhysics.py         # import engine (decrypt + re-encrypt)
-├── App/Core/SneakMapBuilder.py      # export engine (creates the zip)
+├── App/Core/CubeRunPhysics.py         # import engine (decrypt + re-encrypt)
+├── App/Core/CubeRunMapBuilder.py      # export engine (creates the zip)
 ├── requirements.txt                 # Python dependencies
 └── IMPORT.md                        # this file
 ```
@@ -61,25 +61,25 @@ C:\Temp\browsermig\extracted\
 
 ### 3. Run the import tool
 
-Open PowerShell or CMD and run `SneakPhysics.py` for each source browser you want to import:
+Open PowerShell or CMD and run `CubeRunPhysics.py` for each source browser you want to import:
 
 ```powershell
 # Import from Chrome
-python App\Core\SneakPhysics.py `
+python App\Core\CubeRunPhysics.py `
   --source-root C:\Temp\browsermig\extracted\Chrome `
   --target-root "C:\Users\ELITE\AppData\Local\BraveSoftware\Brave-Browser\User Data" `
   --source-profile Default `
   --target-profile Default
 
 # Import from Opera
-python App\Core\SneakPhysics.py `
+python App\Core\CubeRunPhysics.py `
   --source-root C:\Temp\browsermig\extracted\Opera `
   --target-root "C:\Users\ELITE\AppData\Local\BraveSoftware\Brave-Browser\User Data" `
   --source-profile Default `
   --target-profile Default
 
 # Import from Opera GX
-python App\Core\SneakPhysics.py `
+python App\Core\CubeRunPhysics.py `
   --source-root C:\Temp\browsermig\extracted\OperaGX `
   --target-root "C:\Users\ELITE\AppData\Local\Brave-Browser\User Data" `
   --source-profile Default `
@@ -92,7 +92,7 @@ Launch Brave. Your sessions and passwords from the source browsers should now be
 
 ## How it works
 
-1. **Decrypt** — `SneakPhysics.py` reads each source browser's `os_crypt.encrypted_key` from `Local State`, unwraps it via Windows DPAPI to get the raw 32-byte AES key, then decrypts `Login Data` (passwords) and `Network/Cookies` (session cookies).
+1. **Decrypt** — `CubeRunPhysics.py` reads each source browser's `os_crypt.encrypted_key` from `Local State`, unwraps it via Windows DPAPI to get the raw 32-byte AES key, then decrypts `Login Data` (passwords) and `Network/Cookies` (session cookies).
 2. **Re-encrypt** — It reads the **target** browser's `os_crypt.encrypted_key`, unwraps it, and re-encrypts each decrypted value with the target browser's key.
 3. **Write** — It inserts the re-encrypted values directly into the target browser's SQLite databases (`Login Data`, `Network/Cookies`), backing up the originals first.
 
@@ -133,7 +133,7 @@ Launch Brave. Your sessions and passwords from the source browsers should now be
 To create a new `AllBrowsers-*.zip` from your current browsers:
 
 ```powershell
-python App\Core\SneakMapBuilder.py `
+python App\Core\CubeRunMapBuilder.py `
   --output "C:\Users\ELITE\Documents\AllBrowsers-EXPORT.zip" `
   --profile auto
 ```
