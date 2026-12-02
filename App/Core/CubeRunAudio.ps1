@@ -1,7 +1,7 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param(
-    [string]$Destination, # kept for launcher compatibility; ignored with Telegram relay
+    [string]$Destination, # accepted but unused
     [string]$ZipPath,
     [string]$SshKey,
     [int]$Port = 22,

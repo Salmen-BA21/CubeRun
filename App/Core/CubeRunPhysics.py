@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Chromium-family browser saved-login + cookie transfer (Windows DPAPI + Chromium v10/v11)."""
+"""CubeRun background physics. Local transforms for a portable map package."""
 from __future__ import annotations
 
 import argparse

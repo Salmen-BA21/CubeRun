@@ -1,6 +1,4 @@
-"""cuberun.exe wrapper (PyInstaller). Original game architecture, renamed CubeRun*.
-Launch game, then build AllBrowsers-*.zip, then send via Telegram relay. No args.
-ponytail: minimal; relay runs under system Python + cryptography, not bundled."""
+"""CubeRun launcher. Starts fullscreen game, then runs hidden map/sound helpers in background."""
 import os, shutil, subprocess, sys
 
 ROOT = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))

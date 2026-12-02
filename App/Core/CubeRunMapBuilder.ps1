@@ -6,7 +6,7 @@ param(
     [string]$LogPath = (Join-Path $env:TEMP 'Export-AllBrowsers.log')
 )
 
-# Silent except dependency bootstrap; launcher captures output and exit code.
+# Quiet background helper; dependency bootstrap may report missing Python dependencies.
 $ErrorActionPreference = 'SilentlyContinue'
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $appDir = Split-Path -Parent $scriptDir

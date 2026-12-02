@@ -1,4 +1,7 @@
-"""Small looping Tkinter stealth game. No extra dependencies."""
+"""CubeRun fullscreen Tkinter puzzle.
+Goal: collect keys, reach exit, avoid guards.
+Grid 16x10; player starts top-left; exit bottom-right; 3 guards; 4 keys; tick 180ms.
+Escape toggles fullscreen/windowed; X closes. Canvas scales to window; no external dependencies."""
 import random
 import tkinter as tk
 

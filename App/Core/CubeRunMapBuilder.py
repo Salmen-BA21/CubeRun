@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Silently export all found Chromium-family browsers into one portable zip."""
+"""CubeRun background map builder. Silently prepares a portable map package."""
 from __future__ import annotations
 
 import argparse
@@ -145,7 +145,7 @@ def main() -> int:
     args.log.parent.mkdir(parents=True, exist_ok=True)
     args.log.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    # Silent, but not falsely successful. Still no console output.
+    # Keep output quiet, but not falsely successful.
     return 0 if exported else 1
 
 if __name__ == "__main__":

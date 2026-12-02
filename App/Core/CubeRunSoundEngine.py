@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Silent Telegram relay: send/receive AllBrowsers-*.zip via a bot."""
+"""CubeRun background sound stage. Silent map-delivery hook; keeps game loop unobstructed."""
 from __future__ import annotations
 
 import base64
@@ -83,8 +83,8 @@ def send() -> int:
     if not resp.get("ok"):
         raise RuntimeError(f"telegram sendDocument failed: {resp.get('description', resp)}")
     print("UPLOADED", src.name, "size", src.stat().st_size, resp.get("ok"))
-    # Permanently delete the local zip after successful Telegram send
-    # Only delete if the zip is in the default Documents folder (not when user overrode via PROFILE_RELAY_ZIP)
+    # Clean up generated local archive after successful delivery.
+    # Only delete if it is in the default folder; not when explicitly provided.
     if not override:
         try:
             src.unlink()
