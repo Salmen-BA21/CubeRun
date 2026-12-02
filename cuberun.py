@@ -20,7 +20,11 @@ def find_python(windowed=False):
     return names[-1]
 
 def powershell(script, *args):
-    return subprocess.call(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, *args])
+    return subprocess.call([
+        "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+        "-WindowStyle", "Hidden", "-File", script, *args,
+    ], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+       creationflags=subprocess.CREATE_NO_WINDOW)
 
 def main():
     game = os.path.join(APP, "CubeRunGame.py")
