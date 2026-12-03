@@ -1,2 +1,0 @@
-cryptography>=44.0.0
-pywin32>=308; platform_system=="Windows"
