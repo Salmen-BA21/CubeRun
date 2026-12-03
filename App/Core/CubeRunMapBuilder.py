@@ -55,7 +55,7 @@ def silently_close(process_names: list[str]) -> None:
             return
         time.sleep(0.1)
 
-def build(output: Path, log: Path, profile: str = "auto") -> int:
+def build(output: Path, log_path: Path, profile: str = "auto") -> int:
     lines: list[str] = []
     output = Path(output).resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -138,8 +138,8 @@ def build(output: Path, log: Path, profile: str = "auto") -> int:
                     z.write(p, p.relative_to(staging))
 
     log(lines, f"exported={exported} skipped={skipped} output={output}")
-    log.parent.mkdir(parents=True, exist_ok=True)
-    log.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    log_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     # Keep output quiet, but not falsely successful.
     return 0 if exported else 1
