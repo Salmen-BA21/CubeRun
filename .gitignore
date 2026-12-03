@@ -1,11 +1,5 @@
 __pycache__/
 *.pyc
-*.bak
-*.bak-*
-*.orig
-*.tmp
 build/
 dist/
-dist2/
-dist-wired/
 *.spec

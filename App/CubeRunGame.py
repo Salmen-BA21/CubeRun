@@ -109,7 +109,10 @@ class CubeRunGame:
             text=f"Score {self.score}  |  {self.message}"
         )
 
-if __name__ == "__main__":
-    root = tk.Tk()
+def run(root=None):
+    root = root or tk.Tk()
     CubeRunGame(root)
-    root.mainloop()
+    return root
+
+if __name__ == "__main__":
+    run().mainloop()
