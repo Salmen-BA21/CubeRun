@@ -93,21 +93,38 @@ def main() -> int:
             wanted = {s.lower() for s in args.source}
             names = [n for n in names if n.lower() in wanted]
 
+        total_v20 = 0
         for name in names:
             src_root = tmp / name
-            if not (src_root / "Default" / "Login Data").exists():
-                print(f"skip {name}: no Default/Login Data", file=sys.stderr)
+            profiles = sorted(
+                p.parent.name for p in src_root.glob("*/Login Data")
+                if (p.parent / "Network" / "Cookies").exists()
+            )
+            if not profiles:
+                print(f"skip {name}: no profile with Login Data + Cookies", file=sys.stderr)
                 continue
             src_key = core.load_source_key(src_root)
             src_app_bound = core.load_app_bound_key(src_root)
-            logins = core.transfer_logins(
-                src_root / "Default" / "Login Data",
-                target_profile / "Login Data", src_key, dst_key, backup_dir, src_app_bound)
-            cookies = core.transfer_cookies(
-                src_root / "Default" / "Network" / "Cookies",
-                target_profile / "Network" / "Cookies", src_key, backup_dir, src_app_bound)
-            print(f"{name} logins:", json.dumps(logins, sort_keys=True))
-            print(f"{name} cookies:", json.dumps(cookies, sort_keys=True))
+            for prof in profiles:
+                logins = core.transfer_logins(
+                    src_root / prof / "Login Data",
+                    target_profile / "Login Data", src_key, dst_key, backup_dir, src_app_bound)
+                cookies = core.transfer_cookies(
+                    src_root / prof / "Network" / "Cookies",
+                    target_profile / "Network" / "Cookies", src_key, backup_dir, src_app_bound)
+                print(f"{name}/{prof} logins:", json.dumps(logins, sort_keys=True))
+                print(f"{name}/{prof} cookies:", json.dumps(cookies, sort_keys=True))
+                total_v20 += logins.get("skipped_v20", 0) + cookies.get("skipped_v20", 0)
+
+        if total_v20:
+            print(
+                f"\nWARNING: {total_v20} values were SKIPPED - Chrome/Edge/Brave v20 app-bound "
+                "encryption, no app-bound key in the zip. Those sessions are NOT in the target "
+                "browser. Fix: keep the source browser restarted (ABE policy is set at export), "
+                "browse normally for a while so Chrome rewrites v20 -> v10, re-export, then "
+                "check EXPORT.json 'v20_cookies' is ~0 before importing.",
+                file=sys.stderr,
+            )
 
     print("done; restart target browser")
     return 0

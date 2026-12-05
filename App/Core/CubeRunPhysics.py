@@ -103,6 +103,7 @@ def load_app_bound_key(root: Path) -> bytes | None:
 ABE_POLICY_PATHS = (
     (r"SOFTWARE\Policies\Google\Chrome", "Chrome"),
     (r"SOFTWARE\Policies\Microsoft\Edge", "Edge"),
+    (r"SOFTWARE\Policies\BraveSoftware\Brave-Browser", "Brave"),
 )
 
 def set_abe_policy_off() -> list[str]:
@@ -185,6 +186,10 @@ def export_source_zip(src_root: Path, src_profile_name: str, out_zip: Path) -> d
             extra[rel] = "ok"
 
         (tmp / "source_key.b64").write_text(base64.b64encode(key).decode("ascii"), encoding="ascii")
+        # app-bound (v20) key, if an extractor ever dropped one next to Local State
+        ab_key = src_root / "app_bound_key.b64"
+        if ab_key.exists():
+            shutil.copy2(ab_key, tmp / "app_bound_key.b64")
         (tmp / "SOURCE.json").write_text(json.dumps({
             "format": "BrowserToBrowserTransferSource",
             "version": 1,
