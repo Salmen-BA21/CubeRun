@@ -8,8 +8,11 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import platform
+import re
 import shutil
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import time
@@ -91,6 +94,46 @@ def load_source_key(root: Path) -> bytes:
         return key
     return load_os_crypt_key(root / "Local State")
 
+VENDOR = Path(__file__).resolve().parent.parent / "vendor"
+AB_KEY_RE = re.compile(r"App-Bound Encryption Key\s*\r?\n\s*([0-9A-Fa-f]{64})")
+
+def load_app_bound_key(root: Path) -> bytes | None:
+    key_file = root / "app_bound_key.b64"
+    if not key_file.exists():
+        return None
+    key = base64.b64decode(key_file.read_text(encoding="ascii").strip())
+    if len(key) != 32:
+        raise RuntimeError("app_bound_key.b64 is not a 32-byte key")
+    return key
+
+def extract_app_bound_key(src_root: Path) -> bytes | None:
+    """Unwrap Chrome/Edge ABE key via bundled chromelevator (MIT, xaitax). None => v20 skipped at import."""
+    arch = "arm64" if platform.machine().upper() == "ARM64" else "x64"
+    exe = VENDOR / f"chromelevator_{arch}.exe"
+    if not exe.exists():
+        return None
+    s = str(src_root).lower()
+    if "google" in s and "chrome" in s:
+        target = "chrome"
+    elif "bravesoftware" in s:
+        target = "brave"
+    elif "microsoft" in s and "edge" in s:
+        target = "edge"
+    elif "avast" in s:
+        target = "avast"
+    else:
+        return None  # Opera/Vivaldi/etc. have no app-bound key
+    with tempfile.TemporaryDirectory() as td:
+        try:
+            r = subprocess.run([str(exe), target, "-o", td],
+                               capture_output=True, timeout=180,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except Exception:
+            return None
+        out = (r.stdout or b"").decode("utf-8", "replace") + (r.stderr or b"").decode("utf-8", "replace")
+        m = AB_KEY_RE.search(out)
+        return bytes.fromhex(m.group(1)) if m else None
+
 def export_source_zip(src_root: Path, src_profile_name: str, out_zip: Path) -> dict[str, int]:
     src_profile = src_root / src_profile_name
     src_state = src_root / "Local State"
@@ -115,11 +158,21 @@ def export_source_zip(src_root: Path, src_profile_name: str, out_zip: Path) -> d
         safe_db_copy(cookie_db, tmp / profile_name / "Network" / "Cookies")
 
         (tmp / "source_key.b64").write_text(base64.b64encode(key).decode("ascii"), encoding="ascii")
+        abe = None
+        try:
+            has_abe = "app_bound_encrypted_key" in json.loads(src_state.read_text(encoding="utf-8")).get("os_crypt", {})
+        except Exception:
+            has_abe = False
+        if has_abe:
+            abe = extract_app_bound_key(src_root)
+            if abe:
+                (tmp / "app_bound_key.b64").write_text(base64.b64encode(abe).decode("ascii"), encoding="ascii")
         (tmp / "SOURCE.json").write_text(json.dumps({
             "format": "BrowserToBrowserTransferSource",
             "version": 1,
             "profile": profile_name,
             "contains_raw_os_crypt_key": True,
+            "contains_app_bound_key": bool(abe),
         }, indent=2), encoding="utf-8")
 
         with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED) as z:
@@ -128,9 +181,9 @@ def export_source_zip(src_root: Path, src_profile_name: str, out_zip: Path) -> d
                     z.write(p, p.relative_to(tmp))
                     count += 1
 
-    return {"files": count, "profile": profile_name}
+    return {"files": count, "profile": profile_name, "abe_key": bool(abe)}
 
-def decrypt_chromium(blob: bytes | None, key: bytes) -> bytes | None:
+def decrypt_chromium(blob: bytes | None, key: bytes, app_bound: bytes | None = None) -> bytes | None:
     """Decrypt a Chromium value. Returns None for unsupported v20 app-bound values."""
     blob = bytes(blob or b"")
     if not blob:
@@ -138,7 +191,9 @@ def decrypt_chromium(blob: bytes | None, key: bytes) -> bytes | None:
     if blob[:3] in (b"v10", b"v11"):
         return AESGCM(key).decrypt(blob[3:15], blob[15:], None)
     if blob[:3] == b"v20":
-        return None
+        if app_bound is None:
+            return None
+        return AESGCM(app_bound).decrypt(blob[3:15], blob[15:], None)
     # old Chromium/Windows DPAPI blob
     return win32crypt.CryptUnprotectData(blob, None, None, None, 0)[1]
 
@@ -171,7 +226,8 @@ def restore_db(backup: Path, path: Path) -> None:
         if backup_side.exists():
             shutil.copy2(backup_side, side)
 
-def transfer_logins(src_db: Path, dst_db: Path, src_key: bytes, dst_key: bytes, backup_dir: Path) -> dict[str, int]:
+def transfer_logins(src_db: Path, dst_db: Path, src_key: bytes, dst_key: bytes, backup_dir: Path,
+                    app_bound: bytes | None = None) -> dict[str, int]:
     if not src_db.exists():
         raise FileNotFoundError(src_db)
     if not dst_db.exists():
@@ -210,7 +266,7 @@ def transfer_logins(src_db: Path, dst_db: Path, src_key: bytes, dst_key: bytes, 
                 if key in existing:
                     already_present += 1
 
-            plaintext = decrypt_chromium(row[pv_idx], src_key)
+            plaintext = decrypt_chromium(row[pv_idx], src_key, app_bound)
             if plaintext is None:
                 skipped_v20 += 1
                 continue
@@ -245,7 +301,8 @@ def transfer_logins(src_db: Path, dst_db: Path, src_key: bytes, dst_key: bytes, 
         "skipped_v20": skipped_v20,
     }
 
-def transfer_cookies(src_db: Path, dst_db: Path, src_key: bytes, backup_dir: Path) -> dict[str, int]:
+def transfer_cookies(src_db: Path, dst_db: Path, src_key: bytes, backup_dir: Path,
+                     app_bound: bytes | None = None) -> dict[str, int]:
     if not src_db.exists():
         raise FileNotFoundError(src_db)
     if not dst_db.exists():
@@ -270,7 +327,7 @@ def transfer_cookies(src_db: Path, dst_db: Path, src_key: bytes, backup_dir: Pat
         dst.execute("BEGIN")
         for row in rows:
             row = list(row)
-            plaintext = decrypt_chromium(row[ev_idx], src_key)
+            plaintext = decrypt_chromium(row[ev_idx], src_key, app_bound)
             if plaintext is None:
                 skipped_v20 += 1
                 continue
@@ -334,6 +391,7 @@ def main() -> int:
     dst_profile = dst_root / args.target_profile
 
     src_key = load_source_key(src_root)
+    src_app_bound = load_app_bound_key(src_root)
     dst_key = load_os_crypt_key(dst_root / "Local State")
 
     run_dir = args.backup_root / time.strftime("%Y%m%d-%H%M%S")
@@ -346,6 +404,7 @@ def main() -> int:
             src_key,
             dst_key,
             run_dir,
+            src_app_bound,
         )
         print("logins:", json.dumps(login_stats, sort_keys=True))
 
@@ -355,6 +414,7 @@ def main() -> int:
             dst_profile / "Network" / "Cookies",
             src_key,
             run_dir,
+            src_app_bound,
         )
         print("cookies:", json.dumps(cookie_stats, sort_keys=True))
 
