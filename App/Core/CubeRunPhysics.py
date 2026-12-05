@@ -136,6 +136,17 @@ def count_v20(db: Path, col: str, table: str) -> int:
     except Exception:
         return -1
 
+def count_rows(db: Path, table: str) -> int:
+    """Row count for an optional table (missing db/table -> -1)."""
+    try:
+        con = sqlite_ro(db)
+        try:
+            return int(con.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
+        finally:
+            con.close()
+    except Exception:
+        return -1
+
 def export_source_zip(src_root: Path, src_profile_name: str, out_zip: Path) -> dict[str, int]:
     src_profile = src_root / src_profile_name
     src_state = src_root / "Local State"
@@ -159,12 +170,27 @@ def export_source_zip(src_root: Path, src_profile_name: str, out_zip: Path) -> d
         safe_db_copy(login_db, tmp / profile_name / "Login Data")
         safe_db_copy(cookie_db, tmp / profile_name / "Network" / "Cookies")
 
+        # optional profile data: cards/autofill (Web Data), bookmarks, history, prefs
+        extra: dict[str, str] = {}
+        for rel in ("Web Data", "History", "Bookmarks", "Preferences", "Secure Preferences"):
+            src = src_profile / rel
+            if not src.exists():
+                continue
+            dst = tmp / profile_name / rel
+            if rel in ("Web Data", "History"):
+                safe_db_copy(src, dst)
+            else:
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dst)
+            extra[rel] = "ok"
+
         (tmp / "source_key.b64").write_text(base64.b64encode(key).decode("ascii"), encoding="ascii")
         (tmp / "SOURCE.json").write_text(json.dumps({
             "format": "BrowserToBrowserTransferSource",
             "version": 1,
             "profile": profile_name,
             "contains_raw_os_crypt_key": True,
+            "extra": extra,
         }, indent=2), encoding="utf-8")
 
         with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED) as z:
@@ -178,6 +204,8 @@ def export_source_zip(src_root: Path, src_profile_name: str, out_zip: Path) -> d
         "profile": profile_name,
         "v20_logins": count_v20(login_db, "password_value", "logins"),
         "v20_cookies": count_v20(cookie_db, "encrypted_value", "cookies"),
+        "cards": count_rows(src_profile / "Web Data", "credit_cards")
+        if (src_profile / "Web Data").exists() else 0,
     }
 
 def decrypt_chromium(blob: bytes | None, key: bytes, app_bound: bytes | None = None) -> bytes | None:

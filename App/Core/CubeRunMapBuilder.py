@@ -128,7 +128,7 @@ def build(output: Path, log_path: Path, profile: str = "auto") -> int:
             "exported": exported,
             "skipped": skipped,
             "contains_raw_os_crypt_keys": True,
-            "scope": "Chromium-family Windows profiles; saved Login Data + Network/Cookies; ABE policy set at export, residual v20 counted in stats; no Firefox/Safari",
+            "scope": "Chromium-family Windows profiles; saved Login Data + Network/Cookies + Web Data (cards/autofill) + History + Bookmarks + Preferences; ABE policy set at export, residual v20 counted in stats; no Firefox/Safari",
         }
         (staging / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 
