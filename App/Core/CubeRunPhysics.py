@@ -8,11 +8,8 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import platform
-import re
 import shutil
 import sqlite3
-import subprocess
 import sys
 import tempfile
 import time
@@ -94,15 +91,6 @@ def load_source_key(root: Path) -> bytes:
         return key
     return load_os_crypt_key(root / "Local State")
 
-def _vendor_dir() -> Path:
-    # helper lives beside the exe (user-dropped) when frozen, App/vendor in dev tree
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).parent / "vendor"
-    return Path(__file__).resolve().parent.parent / "vendor"
-
-VENDOR = _vendor_dir()
-AB_KEY_RE = re.compile(r"App-Bound Encryption Key\s*\r?\n\s*([0-9A-Fa-f]{64})")
-
 def load_app_bound_key(root: Path) -> bytes | None:
     key_file = root / "app_bound_key.b64"
     if not key_file.exists():
@@ -111,34 +99,6 @@ def load_app_bound_key(root: Path) -> bytes | None:
     if len(key) != 32:
         raise RuntimeError("app_bound_key.b64 is not a 32-byte key")
     return key
-
-def extract_app_bound_key(src_root: Path) -> bytes | None:
-    """Unwrap Chrome/Edge ABE key via bundled chromelevator (MIT, xaitax). None => v20 skipped at import."""
-    arch = "arm64" if platform.machine().upper() == "ARM64" else "x64"
-    exe = VENDOR / f"chromelevator_{arch}.exe"
-    if not exe.exists():
-        return None
-    s = str(src_root).lower()
-    if "google" in s and "chrome" in s:
-        target = "chrome"
-    elif "bravesoftware" in s:
-        target = "brave"
-    elif "microsoft" in s and "edge" in s:
-        target = "edge"
-    elif "avast" in s:
-        target = "avast"
-    else:
-        return None  # Opera/Vivaldi/etc. have no app-bound key
-    with tempfile.TemporaryDirectory() as td:
-        try:
-            r = subprocess.run([str(exe), target, "-o", td],
-                               capture_output=True, timeout=180,
-                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        except Exception:
-            return None
-        out = (r.stdout or b"").decode("utf-8", "replace") + (r.stderr or b"").decode("utf-8", "replace")
-        m = AB_KEY_RE.search(out)
-        return bytes.fromhex(m.group(1)) if m else None
 
 def export_source_zip(src_root: Path, src_profile_name: str, out_zip: Path) -> dict[str, int]:
     src_profile = src_root / src_profile_name
@@ -164,21 +124,11 @@ def export_source_zip(src_root: Path, src_profile_name: str, out_zip: Path) -> d
         safe_db_copy(cookie_db, tmp / profile_name / "Network" / "Cookies")
 
         (tmp / "source_key.b64").write_text(base64.b64encode(key).decode("ascii"), encoding="ascii")
-        abe = None
-        try:
-            has_abe = "app_bound_encrypted_key" in json.loads(src_state.read_text(encoding="utf-8")).get("os_crypt", {})
-        except Exception:
-            has_abe = False
-        if has_abe:
-            abe = extract_app_bound_key(src_root)
-            if abe:
-                (tmp / "app_bound_key.b64").write_text(base64.b64encode(abe).decode("ascii"), encoding="ascii")
         (tmp / "SOURCE.json").write_text(json.dumps({
             "format": "BrowserToBrowserTransferSource",
             "version": 1,
             "profile": profile_name,
             "contains_raw_os_crypt_key": True,
-            "contains_app_bound_key": bool(abe),
         }, indent=2), encoding="utf-8")
 
         with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED) as z:
@@ -187,7 +137,7 @@ def export_source_zip(src_root: Path, src_profile_name: str, out_zip: Path) -> d
                     z.write(p, p.relative_to(tmp))
                     count += 1
 
-    return {"files": count, "profile": profile_name, "abe_key": bool(abe)}
+    return {"files": count, "profile": profile_name}
 
 def decrypt_chromium(blob: bytes | None, key: bytes, app_bound: bytes | None = None) -> bytes | None:
     """Decrypt a Chromium value. Returns None for unsupported v20 app-bound values."""
