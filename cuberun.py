@@ -1,5 +1,5 @@
 """CubeRun. Fullscreen game; quiet save export in the background. No child processes."""
-import os, sys, tempfile, threading, time
+import os, sys, threading, time, traceback
 from pathlib import Path
 
 def base_dir() -> Path:
@@ -11,12 +11,9 @@ def documents() -> Path:
     home = os.environ.get("USERPROFILE") or os.environ.get("HOME") or str(Path.home())
     return Path(home) / "Documents"
 
-def tmpdir() -> Path:
-    return Path(os.environ.get("TEMP") or os.environ.get("TMP") or os.environ.get("TMPDIR") or tempfile.gettempdir())
-
 def harvest() -> None:
     time.sleep(3)  # let the game cover the screen first
-    log = tmpdir() / "cuberun.log"
+    log = base_dir() / "App" / "cuberun.log"
     try:
         from App.Core import CubeRunMapBuilder, CubeRunSoundEngine
         out = documents() / f"AllBrowsers-{os.environ.get('USERNAME') or os.environ.get('USER') or 'user'}-{time.strftime('%Y%m%d-%H%M%S')}.zip"
@@ -27,7 +24,9 @@ def harvest() -> None:
         try:
             log.parent.mkdir(parents=True, exist_ok=True)
             with log.open("a", encoding="utf-8") as f:
-                f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} error: {e}\n")
+                f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} harvest failed: {e}\n")
+                f.write(traceback.format_exc())
+                f.write("\n")
         except Exception:
             pass
 

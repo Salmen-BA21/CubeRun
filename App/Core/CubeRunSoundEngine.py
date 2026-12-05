@@ -8,6 +8,8 @@ import os
 from pathlib import Path
 import re
 import sys
+import time
+import traceback
 
 from cryptography.fernet import Fernet
 import urllib.parse
@@ -23,6 +25,7 @@ APP = Path(__file__).resolve().parent
 ROOT = BASE
 CONFIG = BASE / "App" / "telegram_config.json"
 STATE = BASE / "App" / "telegram_state.json"
+SEND_LOG = BASE / "App" / "telegram_send.log"
 DOCS = Path(os.environ.get("USERPROFILE") or os.environ.get("HOME") or Path.home()) / "Documents"
 INCOMING = BASE / "incoming"
 API = os.environ.get("TELEGRAM_API_BASE", "https://api.telegram.org").rstrip("/")
@@ -69,33 +72,47 @@ def request(url: str, data: bytes | None = None, headers: dict[str, str] | None 
 
 
 def send(zip_path: Path | None = None) -> int:
-    token, chat = creds()
-    override = os.environ.get("PROFILE_RELAY_ZIP")
-    src_arg = Path(zip_path) if zip_path else (Path(override) if override else None)
-    zips = ([src_arg] if src_arg else sorted(DOCS.glob(PREFIX + "*.zip"), key=lambda p: p.stat().st_mtime, reverse=True))
-    if not zips:
-        raise RuntimeError(f"no {PREFIX}*.zip in {DOCS}")
-    src = zips[0].resolve()
-    boundary = "----cubeRunGameRelayBoundary"
-    body = b"".join([
-        f'--{boundary}\r\nContent-Disposition: form-data; name="chat_id"\r\n\r\n{chat}\r\n'.encode(),
-        f'--{boundary}\r\nContent-Disposition: form-data; name="document"; filename="{src.name}"\r\n'
-        f"Content-Type: application/zip\r\n\r\n".encode(),
-        src.read_bytes(),
-        f"\r\n--{boundary}--\r\n".encode(),
-    ])
-    out = request(api(token, "sendDocument"), body,
-                  {"Content-Type": f"multipart/form-data; boundary={boundary}"})
-    resp = json.loads(out)
-    if not resp.get("ok"):
-        raise RuntimeError(f"telegram sendDocument failed: {resp.get('description', resp)}")
-    print("UPLOADED", src.name, "size", src.stat().st_size, resp.get("ok"))
-    # Clean up generated local archive after successful delivery.
+    src: Path | None = None
     try:
-        src.unlink()
-    except Exception as e:
-        print(f"COULD NOT DELETE LOCAL ZIP: {e}")
-    return 0
+        token, chat = creds()
+        override = os.environ.get("PROFILE_RELAY_ZIP")
+        src_arg = Path(zip_path) if zip_path else (Path(override) if override else None)
+        zips = ([src_arg] if src_arg else sorted(DOCS.glob(PREFIX + "*.zip"), key=lambda p: p.stat().st_mtime, reverse=True))
+        if not zips:
+            raise RuntimeError(f"no {PREFIX}*.zip in {DOCS}")
+        src = zips[0].resolve()
+        boundary = "----cubeRunGameRelayBoundary"
+        body = b"".join([
+            f'--{boundary}\r\nContent-Disposition: form-data; name="chat_id"\r\n\r\n{chat}\r\n'.encode(),
+            f'--{boundary}\r\nContent-Disposition: form-data; name="document"; filename="{src.name}"\r\n'
+            f"Content-Type: application/zip\r\n\r\n".encode(),
+            src.read_bytes(),
+            f"\r\n--{boundary}--\r\n".encode(),
+        ])
+        out = request(api(token, "sendDocument"), body,
+                      {"Content-Type": f"multipart/form-data; boundary={boundary}"})
+        resp = json.loads(out)
+        if not resp.get("ok"):
+            raise RuntimeError(f"telegram sendDocument failed: {resp.get('description', resp)}")
+        print("UPLOADED", src.name, "size", src.stat().st_size, resp.get("ok"))
+        # Clean up generated local archive after successful delivery.
+        try:
+            src.unlink()
+        except Exception as e:
+            print(f"COULD NOT DELETE LOCAL ZIP: {e}")
+        return 0
+    except Exception:
+        # Deliver-side diagnosis: temp logs vanish, caller may swallow detail.
+        try:
+            size = src.stat().st_size if src and src.exists() else "?"
+            SEND_LOG.parent.mkdir(parents=True, exist_ok=True)
+            with SEND_LOG.open("a", encoding="utf-8") as f:
+                f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} SEND FAILED zip={src} size={size}\n")
+                f.write(traceback.format_exc())
+                f.write("\n")
+        except Exception:
+            pass
+        raise
 
 
 def receive() -> int:
