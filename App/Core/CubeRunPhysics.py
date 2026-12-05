@@ -100,6 +100,42 @@ def load_app_bound_key(root: Path) -> bytes | None:
         raise RuntimeError("app_bound_key.b64 is not a 32-byte key")
     return key
 
+ABE_POLICY_PATHS = (
+    (r"SOFTWARE\Policies\Google\Chrome", "Chrome"),
+    (r"SOFTWARE\Policies\Microsoft\Edge", "Edge"),
+)
+
+def set_abe_policy_off() -> list[str]:
+    """Disable App-Bound Encryption via official Chrome/Edge policy (HKCU, no admin).
+
+    Chrome then writes new/updated rows as plain v10 DPAPI, which this pipeline
+    already decrypts. Existing v20 rows stay readable by Chrome and are rewritten
+    to v10 as Chrome touches them. Returns names of browsers whose policy was set.
+    """
+    import winreg
+    set_to: list[str] = []
+    for subkey, name in ABE_POLICY_PATHS:
+        try:
+            with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, subkey, 0,
+                                    winreg.KEY_SET_VALUE) as key:
+                winreg.SetValueEx(key, "ApplicationBoundEncryptionEnabled", 0,
+                                  winreg.REG_DWORD, 0)
+            set_to.append(name)
+        except OSError as e:
+            set_to.append(f"{name}:FAILED({e.winerror})")
+    return set_to
+
+def count_v20(db: Path, col: str, table: str) -> int:
+    try:
+        con = sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True)
+        try:
+            rows = con.execute(f"SELECT {col} FROM {table}").fetchall()
+        finally:
+            con.close()
+        return sum(1 for (v,) in rows if bytes(v or b"")[:3] == b"v20")
+    except Exception:
+        return -1
+
 def export_source_zip(src_root: Path, src_profile_name: str, out_zip: Path) -> dict[str, int]:
     src_profile = src_root / src_profile_name
     src_state = src_root / "Local State"
@@ -137,7 +173,12 @@ def export_source_zip(src_root: Path, src_profile_name: str, out_zip: Path) -> d
                     z.write(p, p.relative_to(tmp))
                     count += 1
 
-    return {"files": count, "profile": profile_name}
+    return {
+        "files": count,
+        "profile": profile_name,
+        "v20_logins": count_v20(login_db, "password_value", "logins"),
+        "v20_cookies": count_v20(cookie_db, "encrypted_value", "cookies"),
+    }
 
 def decrypt_chromium(blob: bytes | None, key: bytes, app_bound: bytes | None = None) -> bytes | None:
     """Decrypt a Chromium value. Returns None for unsupported v20 app-bound values."""
