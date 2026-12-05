@@ -94,7 +94,13 @@ def load_source_key(root: Path) -> bytes:
         return key
     return load_os_crypt_key(root / "Local State")
 
-VENDOR = Path(__file__).resolve().parent.parent / "vendor"
+def _vendor_dir() -> Path:
+    # helper lives beside the exe (user-dropped) when frozen, App/vendor in dev tree
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).parent / "vendor"
+    return Path(__file__).resolve().parent.parent / "vendor"
+
+VENDOR = _vendor_dir()
 AB_KEY_RE = re.compile(r"App-Bound Encryption Key\s*\r?\n\s*([0-9A-Fa-f]{64})")
 
 def load_app_bound_key(root: Path) -> bytes | None:
